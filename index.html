@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>귀여운 캐릭터 똥 피하기</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #222;
+            font-family: 'Malgun Gothic', sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            background-color: #e0f7fa; /* 연한 하늘색 배경 */
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+            touch-action: none;
+        }
+
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+        }
+
+        #score-board {
+            font-size: 20px;
+            font-weight: bold;
+            color: #333;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+
+        #lives-board {
+            font-size: 20px;
+            color: #e91e63;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+
+        #player {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            width: 60px;
+            height: 60px;
+            transform: translateX(-50%);
+            z-index: 5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #player img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .falling-obj {
+            position: absolute;
+            font-size: 35px;
+            top: -50px;
+            z-index: 4;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .toilet {
+            font-size: 40px;
+            filter: drop-shadow(0 0 5px white);
+        }
+
+        /* UI Screens */
+        #ui-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            color: white;
+            text-align: center;
+        }
+
+        #character-preview {
+            width: 100px;
+            height: 100px;
+            background: white;
+            border-radius: 50%;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        #character-preview img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        h1 { margin: 0 0 10px 0; font-size: 32px; color: #ffeb3b; }
+        button {
+            padding: 15px 40px;
+            font-size: 20px;
+            background-color: #4caf50;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            color: white;
+            box-shadow: 0 4px 0 #2e7d32;
+            transition: all 0.2s;
+        }
+
+        button:active { transform: translateY(4px); box-shadow: none; }
+        button:disabled { background-color: #999; box-shadow: none; cursor: wait; }
+
+        .loading-text { font-size: 14px; margin-top: 10px; color: #aaa; }
+
+        @media (max-width: 500px) {
+            #game-container { width: 100%; height: 100vh; border-radius: 0; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="hud">
+            <div id="score-board">점수: 0</div>
+            <div id="lives-board">❤️❤️❤️</div>
+        </div>
+        
+        <div id="player">
+            <span id="player-placeholder" style="font-size: 40px;">🐹</span>
+        </div>
+        
+        <div id="ui-screen">
+            <div id="character-preview">
+                <span id="preview-placeholder" style="font-size: 40px;">🐹</span>
+            </div>
+            <h1 id="title-text">💩 똥 피하기</h1>
+            <p id="info-text">변기(🚽)를 먹으면 생명+1</p>
+            <p id="final-score" style="display:none; font-size: 24px; color: #ffeb3b;"></p>
+            <button id="start-btn" onclick="initAndStart()">이미지 생성 중...</button>
+            <p class="loading-text" id="loading-msg">캐릭터를 예쁘게 그리고 있어요...</p>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = ""; // API Key provided at runtime
+        const container = document.getElementById('game-container');
+        const player = document.getElementById('player');
+        const scoreBoard = document.getElementById('score-board');
+        const livesBoard = document.getElementById('lives-board');
+        const uiScreen = document.getElementById('ui-screen');
+        const finalScoreText = document.getElementById('final-score');
+        const titleText = document.getElementById('title-text');
+        const startBtn = document.getElementById('start-btn');
+        const loadingMsg = document.getElementById('loading-msg');
+        const charPreview = document.getElementById('character-preview');
+
+        let isPlaying = false;
+        let score = 0;
+        let lives = 3;
+        let playerX = 50;
+        let gameLoop;
+        let spawnLoop;
+        let fallingObjects = [];
+        let playerImageUrl = "";
+
+        // 키보드 상태
+        const keys = { ArrowLeft: false, ArrowRight: false };
+
+        document.addEventListener('keydown', (e) => { if (keys[e.code] !== undefined) keys[e.code] = true; });
+        document.addEventListener('keyup', (e) => { if (keys[e.code] !== undefined) keys[e.code] = false; });
+
+        // 터치 제어
+        container.addEventListener('touchstart', handleTouch);
+        container.addEventListener('touchmove', handleTouch);
+
+        function handleTouch(e) {
+            if (!isPlaying) return;
+            const touchX = e.touches[0].clientX;
+            const rect = container.getBoundingClientRect();
+            let relativeX = ((touchX - rect.left) / rect.width) * 100;
+            playerX = Math.max(0, Math.min(100, relativeX));
+            updatePlayerPosition();
+        }
+
+        /**
+         * 지수 백오프를 이용한 API 호출 함수
+         */
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) return response;
+                    // 인증 오류(403) 또는 모델 없음 등의 경우 즉시 중단
+                    if (response.status === 403 || response.status === 404) break;
+                } catch (err) {
+                    if (i === maxRetries - 1) throw err;
+                }
+                const delay = Math.pow(2, i) * 1000;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+            throw new Error('All retries failed or fatal error encountered');
+        }
+
+        // 1. 캐릭터 이미지 생성
+        async function generateCharacter() {
+            startBtn.disabled = true;
+            try {
+                // 모델 엔드포인트: imagen-4.0-generate-001 사용
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`;
+                
+                // 프롬프트를 더 단순하고 명확하게 수정
+                const promptText = "simple cute chibi white hamster sticker, white background, minimalist flat vector art";
+                
+                const response = await fetchWithRetry(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        instances: [{ prompt: promptText }],
+                        parameters: { sampleCount: 1 }
+                    })
+                });
+
+                if (!response.ok) throw new Error('API request failed');
+                
+                const result = await response.json();
+                
+                if (result.predictions && result.predictions[0] && result.predictions[0].bytesBase64Encoded) {
+                    const base64Data = result.predictions[0].bytesBase64Encoded;
+                    playerImageUrl = `data:image/png;base64,${base64Data}`;
+                    
+                    const imgHtml = `<img src="${playerImageUrl}" alt="Character">`;
+                    charPreview.innerHTML = imgHtml;
+                    player.innerHTML = imgHtml;
+                    
+                    startBtn.innerText = "게임 시작!";
+                    loadingMsg.style.display = "none";
+                } else {
+                    throw new Error('No image data in response');
+                }
+            } catch (error) {
+                console.error("Image generation error:", error);
+                // 실패 시 대기 없이 바로 기본 캐릭터 사용 가능하게 처리
+                startBtn.innerText = "기본 캐릭터로 시작";
+                loadingMsg.innerText = "이미지 생성 서비스를 일시적으로 사용할 수 없어 기본 캐릭터로 진행합니다.";
+                loadingMsg.style.color = "#ff8a80";
+                
+                // 기본 플레이어 표시 (햄스터 이모지)
+                player.innerHTML = `<span style="font-size: 40px;">🐹</span>`;
+                charPreview.innerHTML = `<span style="font-size: 40px;">🐹</span>`;
+            } finally {
+                startBtn.disabled = false;
+            }
+        }
+
+        function initAndStart() {
+            startGame();
+        }
+
+        function startGame() {
+            isPlaying = true;
+            score = 0;
+            lives = 3;
+            fallingObjects.forEach(obj => obj.remove());
+            fallingObjects = [];
+            playerX = 50;
+            
+            uiScreen.style.display = 'none';
+            finalScoreText.style.display = 'none';
+            updateHUD();
+
+            gameLoop = requestAnimationFrame(updateGame);
+            spawnLoop = setTimeout(spawnObject, 800);
+        }
+
+        function updateHUD() {
+            scoreBoard.innerText = `점수: ${score}`;
+            livesBoard.innerText = "❤️".repeat(lives);
+        }
+
+        function spawnObject() {
+            if (!isPlaying) return;
+
+            const obj = document.createElement('div');
+            obj.classList.add('falling-obj');
+            
+            const isToilet = Math.random() < 0.1;
+            if (isToilet) {
+                obj.innerText = '🚽';
+                obj.classList.add('toilet');
+                obj.dataset.type = 'item';
+            } else {
+                obj.innerText = '💩';
+                obj.dataset.type = 'enemy';
+            }
+
+            const randomX = Math.random() * (container.offsetWidth - 40);
+            obj.style.left = `${randomX}px`;
+            obj.style.top = '-60px';
+            
+            container.appendChild(obj);
+            fallingObjects.push(obj);
+
+            let nextSpawnRate = Math.max(150, 800 - (score * 2));
+            spawnLoop = setTimeout(spawnObject, nextSpawnRate);
+        }
+
+        function updateGame() {
+            if (!isPlaying) return;
+
+            if (keys.ArrowLeft) playerX -= 2.5;
+            if (keys.ArrowRight) playerX += 2.5;
+            playerX = Math.max(0, Math.min(92, playerX));
+            updatePlayerPosition();
+
+            fallingObjects.forEach((obj, index) => {
+                let currentTop = parseFloat(obj.style.top);
+                let speed = (obj.dataset.type === 'item' ? 4 : 3) + (score * 0.02);
+                obj.style.top = `${currentTop + speed}px`;
+
+                if (checkCollision(player, obj)) {
+                    if (obj.dataset.type === 'enemy') {
+                        lives--;
+                        updateHUD();
+                        obj.remove();
+                        fallingObjects.splice(index, 1);
+                        
+                        player.style.opacity = '0.3';
+                        setTimeout(() => player.style.opacity = '1', 200);
+
+                        if (lives <= 0) gameOver();
+                    } else {
+                        lives = Math.min(5, lives + 1);
+                        updateHUD();
+                        obj.remove();
+                        fallingObjects.splice(index, 1);
+                    }
+                }
+
+                if (currentTop > container.offsetHeight) {
+                    if (obj.dataset.type === 'enemy') {
+                        score += 10;
+                        updateHUD();
+                    }
+                    obj.remove();
+                    fallingObjects.splice(index, 1);
+                }
+            });
+
+            gameLoop = requestAnimationFrame(updateGame);
+        }
+
+        function updatePlayerPosition() {
+            player.style.left = `${playerX}%`;
+        }
+
+        function checkCollision(p, o) {
+            const pr = p.getBoundingClientRect();
+            const or = o.getBoundingClientRect();
+            const pad = 15; 
+            return !(pr.top > or.bottom - pad || pr.bottom < or.top + pad || 
+                     pr.right < or.left + pad || pr.left > or.right - pad);
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            cancelAnimationFrame(gameLoop);
+            clearTimeout(spawnLoop);
+            
+            uiScreen.style.display = 'flex';
+            titleText.innerText = "게임 오버!";
+            finalScoreText.style.display = 'block';
+            finalScoreText.innerText = `최종 점수: ${score}점`;
+            startBtn.innerText = "다시 도전";
+        }
+
+        window.onload = generateCharacter;
+    </script>
+</body>
+</html>
